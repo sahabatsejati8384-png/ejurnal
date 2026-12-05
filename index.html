@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E-Jurnal Guru</title>
+<style>
+:root{--ink:#1f3a5f;--hl:#ffd84d;--bg:#f3f5f7;--line:#c9d3df}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:#16202e;line-height:1.5}
+header{background:var(--ink);color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center}
+header b{font-family:Georgia,serif;font-size:1.2rem;flex:1}
+header span{font-size:.85rem;opacity:.85}
+main{max-width:680px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+h3{font-family:Georgia,serif;margin:0 0 10px}
+label{font-size:.85rem;color:#44566b}
+input,textarea{display:block;width:100%;padding:10px;margin:2px 0 10px;border:1px solid var(--line);border-radius:6px;font:inherit}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+button{width:100%;padding:11px;border:0;border-radius:6px;background:var(--hl);color:#16202e;font:inherit;font-weight:600;cursor:pointer}
+button.s{background:none;color:var(--ink);font-weight:400;text-decoration:underline;margin-top:6px}
+#out{width:auto;padding:6px 12px;background:#fff2;color:#fff}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.j{border-left:5px solid var(--hl)}
+.j small{color:#44566b}.j h4{margin:2px 0 6px;font-family:Georgia,serif}
+.del{width:auto;padding:4px 10px;margin-top:8px;background:#fff;border:1px solid #b3261e;color:#b3261e;font-weight:400}
+.hide{display:none}#msg{color:#b3261e;min-height:1.3em}
+</style></head><body>
+<header><b>E-Jurnal Guru</b><span id="who"></span><button id="out" class="hide">Keluar</button></header>
+<main>
+<div id="auth" class="card">
+<h3 id="at">Masuk</h3>
+<div id="nmw" class="hide"><label>Nama lengkap</label><input id="nm"></div>
+<label>Email</label><input id="em" type="email" autocomplete="username">
+<label>Kata sandi (minimal 6 karakter)</label><input id="pw" type="password" autocomplete="current-password">
+<div id="msg"></div>
+<button id="go">Masuk</button>
+<button id="sw" class="s">Belum punya akun? Daftar</button>
+</div>
+<div id="app" class="hide">
+<div class="card"><h3>Isi jurnal</h3>
+<div class="row"><div><label>Tanggal</label><input id="tg" type="date"></div><div><label>Jam ke</label><input id="jm" placeholder="1-2"></div></div>
+<div class="row"><div><label>Kelas</label><input id="ks" placeholder="VII A"></div><div><label>Mata pelajaran</label><input id="mp"></div></div>
+<label>Materi</label><input id="mt">
+<label>Catatan kegiatan dan siswa yang tidak hadir</label><textarea id="ct" rows="3"></textarea>
+<button id="sv">Simpan jurnal</button></div>
+<h3 id="lt">Jurnal saya</h3><div id="list"></div>
+</div>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,getDoc,setDoc,addDoc,deleteDoc,collection,query,where,getDocs,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// Cocokkan dengan Firebase > Project settings > Your apps > Config
+const firebaseConfig={
+  apiKey:"AIzaSyCewetHlPEmSMW3lYs4OsHitqcbW2QJ6x8",
+  authDomain:"e-jurnal-guru.firebaseapp.com",
+  projectId:"e-jurnal-guru",
+  storageBucket:"e-jurnal-guru.firebasestorage.app",
+  messagingSenderId:"1094492692937",
+  appId:"1:1094492692937:web:542167ce392e57de500818"
+};
+
+const $=i=>document.getElementById(i);
+const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const auth=getAuth(initializeApp(firebaseConfig)),db=getFirestore();
+let reg=false,busy=false,me=null;
+
+$('sw').onclick=()=>{
+  reg=!reg;
+  $('at').textContent=$('go').textContent=reg?'Daftar':'Masuk';
+  $('nmw').classList.toggle('hide',!reg);
+  $('sw').textContent=reg?'Sudah punya akun? Masuk':'Belum punya akun? Daftar';
+  $('msg').textContent='';
+};
+
+$('go').onclick=async()=>{
+  $('msg').textContent='';
+  try{
+    if(reg){
+      const n=$('nm').value.trim();
+      if(!n) throw new Error('Nama lengkap wajib diisi.');
+      busy=true;
+      const c=await createUserWithEmailAndPassword(auth,$('em').value,$('pw').value);
+      await setDoc(doc(db,'users',c.user.uid),{nama:n,role:'guru'});
+      me={uid:c.user.uid,nama:n,role:'guru'};busy=false;show();
+    }else await signInWithEmailAndPassword(auth,$('em').value,$('pw').value);
+  }catch(x){busy=false;$('msg').textContent='Gagal: '+x.message;}
+};
+
+onAuthStateChanged(auth,async u=>{
+  if(busy) return;
+  if(!u){
+    me=null;
+    $('auth').classList.remove('hide');$('app').classList.add('hide');
+    $('out').classList.add('hide');$('who').textContent='';
+    return;
+  }
+  const s=await getDoc(doc(db,'users',u.uid));
+  me={uid:u.uid,...(s.exists()?s.data():{nama:u.email,role:'guru'})};
+  show();
+});
+
+function show(){
+  $('auth').classList.add('hide');$('app').classList.remove('hide');$('out').classList.remove('hide');
+  $('who').textContent=me.nama+(me.role==='admin'?' (admin)':'');
+  $('lt').textContent=me.role==='admin'?'Semua jurnal guru':'Jurnal saya';
+  $('tg').valueAsDate=new Date();
+  load();
+}
+
+async function load(){
+  const col=collection(db,'jurnal');
+  const s=await getDocs(me.role==='admin'?col:query(col,where('uid','==',me.uid)));
+  const a=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>y.tanggal.localeCompare(x.tanggal));
+  $('list').innerHTML=a.length?a.map(j=>`<div class="card j"><small>${e(j.tanggal)}, jam ${e(j.jam)}, kelas ${e(j.kelas)}${me.role==='admin'?', '+e(j.guru):''}</small><h4>${e(j.mapel)}: ${e(j.materi)}</h4><div>${e(j.catatan)}</div>${(j.uid===me.uid||me.role==='admin')?`<button class="del" data-id="${j.id}">Hapus</button>`:''}</div>`).join(''):'<p>Belum ada jurnal. Isi formulir di atas untuk memulai.</p>';
+}
+
+$('list').onclick=async ev=>{
+  const id=ev.target.dataset.id;
+  if(id&&confirm('Hapus jurnal ini?')){await deleteDoc(doc(db,'jurnal',id));load();}
+};
+
+$('sv').onclick=async()=>{
+  const d={tanggal:$('tg').value,jam:$('jm').value,kelas:$('ks').value,mapel:$('mp').value,materi:$('mt').value,catatan:$('ct').value};
+  if(!d.tanggal||!d.kelas||!d.mapel||!d.materi){alert('Lengkapi tanggal, kelas, mata pelajaran, dan materi.');return;}
+  try{
+    await addDoc(collection(db,'jurnal'),{...d,uid:me.uid,guru:me.nama,dibuat:serverTimestamp()});
+    ['jm','mt','ct'].forEach(i=>$(i).value='');load();
+  }catch(x){alert('Gagal menyimpan: '+x.message);}
+};
+
+$('out').onclick=()=>signOut(auth);
+</script>
+</body></html>
